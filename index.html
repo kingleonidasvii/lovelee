@@ -1230,10 +1230,11 @@
       transition: opacity 0.8s ease;
     }
     @media (min-width: 900px) {
-      #idle-signature { left: max(18%, 160px); top: 72%; width: clamp(190px, 24vw, 360px); transition: none; }
+      #idle-signature { left: max(18%, 160px); top: 72%; width: clamp(190px, 24vw, 360px); transition: opacity 0.35s ease; }
     }
     #idle-signature.show { opacity: var(--scroll-fade, 1); }
     #idle-blur.show ~ #idle-signature { z-index: 49; }
+    #idle-blur ~ #idle-signature.away { opacity: 0; }
     /* on narrow screens it only appears while the idle redraw is running */
     @media (max-width: 899px) {
       #idle-signature.show { opacity: 0; }
@@ -2481,6 +2482,24 @@ function fadeSignature() {
 window.addEventListener('scroll', fadeSignature, { passive: true });
 fadeSignature();
 
+// the logo belongs to the home view: hide it while any section is showing
+function sectionShowing() {
+  const press = document.getElementById('press-contact-desktop');
+  return !!document.querySelector('.section-panel.open') ||
+    (!!press && press.style.opacity !== '0' && getComputedStyle(press).pointerEvents !== 'none' && getComputedStyle(press).display !== 'none');
+}
+function syncSignature() {
+  const away = sectionShowing();
+  signature.classList.toggle('away', away);
+  if (away && introRunning()) endIntro();
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const watch = new MutationObserver(syncSignature);
+  document.querySelectorAll('.section-panel, #press-contact-desktop').forEach(el =>
+    watch.observe(el, { attributes: true, attributeFilter: ['class', 'style'] }));
+  syncSignature();
+});
+
 const introRunning = () => idleBlur.classList.contains('show');
 
 function endIntro() {
@@ -2496,6 +2515,7 @@ function armIdle() {
 
 // idle intro: blur, signature redraws, holds a second, then the violets
 function startIdle() {
+  if (sectionShowing()) { onIdle(); armIdle(); return; }
   isIdle = true;
   clearTimeout(signatureTimer);
   signature.playbackRate = 1;
