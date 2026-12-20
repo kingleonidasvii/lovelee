@@ -1216,6 +1216,42 @@
     }
 
     /* EASTER EGG TOAST */
+    /* screen blend drops the black background of the inverted video */
+    #idle-signature {
+      position: fixed;
+      left: 50%;
+      top: 70%;
+      width: min(360px, 70vw);
+      transform: translate(-50%, -50%);
+      mix-blend-mode: screen;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      transition: opacity 0.8s ease;
+    }
+    @media (min-width: 900px) {
+      #idle-signature { left: max(18%, 160px); top: 72%; width: clamp(190px, 24vw, 360px); transition: none; }
+    }
+    #idle-signature.show { opacity: var(--scroll-fade, 1); }
+    #idle-blur.show ~ #idle-signature { z-index: 49; }
+    /* on narrow screens it only appears while the idle redraw is running */
+    @media (max-width: 899px) {
+      #idle-signature.show { opacity: 0; }
+      #idle-blur.show ~ #idle-signature.show { opacity: 1; }
+    }
+    #idle-blur {
+      position: fixed;
+      inset: 0;
+      z-index: 48;
+      pointer-events: none;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.8s ease, visibility 0.8s;
+    }
+    #idle-blur.show { opacity: 1; visibility: visible; }
+
     #flower-toast {
       position: fixed;
       bottom: 48px;
@@ -1223,11 +1259,12 @@
       transform: translateX(-50%) translateY(20px);
       background: var(--cream);
       color: #1a1714;
-      font-family: 'Cinzel', serif;
+      font-family: 'Inter', sans-serif;
       font-weight: 400;
       font-style: normal;
-      font-size: 0.82rem;
-      letter-spacing: 0.08em;
+      font-size: 0.6rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
       padding: 14px 28px;
       opacity: 0;
       pointer-events: none;
@@ -1998,6 +2035,8 @@
     </svg>
   </div>
 </section>
+<div id="idle-blur" aria-hidden="true"></div>
+<video id="idle-signature" class="show" src="logoInverted.mp4" muted playsinline preload="auto" aria-hidden="true"></video>
 
 <div id="newsletter-section">
   <form id="newsletter-form-inline" class="newsletter-form-modern">
@@ -2427,6 +2466,48 @@ let isIdle = false;
 let idleTimer = null;
 const IDLE_DELAY = 30000;
 
+const signature = document.getElementById('idle-signature');
+const idleBlur  = document.getElementById('idle-blur');
+let signatureTimer = null;
+
+// the signature rests on its last frame; playing fast is how we get there without seeking
+signature.defaultPlaybackRate = signature.playbackRate = 16;
+signature.play().catch(() => {});
+
+// fades with scroll position only, gone by a quarter of the screen height
+function fadeSignature() {
+  signature.style.setProperty('--scroll-fade', Math.max(0, 1 - window.scrollY / (window.innerHeight * 0.25)));
+}
+window.addEventListener('scroll', fadeSignature, { passive: true });
+fadeSignature();
+
+const introRunning = () => idleBlur.classList.contains('show');
+
+function endIntro() {
+  clearTimeout(signatureTimer);
+  idleBlur.classList.remove('show');
+  signature.playbackRate = 16;
+}
+
+function armIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(startIdle, IDLE_DELAY);
+}
+
+// idle intro: blur, signature redraws, holds a second, then the violets
+function startIdle() {
+  isIdle = true;
+  clearTimeout(signatureTimer);
+  signature.playbackRate = 1;
+  signature.currentTime = 0;
+  idleBlur.classList.add('show');
+  signature.play().catch(() => { endIntro(); onIdle(); armIdle(); });
+}
+signature.addEventListener('ended', () => {
+  if (!introRunning()) return;
+  signatureTimer = setTimeout(() => { endIntro(); onIdle(); armIdle(); }, 1000);
+});
+
 function onIdle() {
   isIdle = true;
   canvas.classList.add('idle');
@@ -2442,18 +2523,28 @@ function onIdle() {
 
 function resetIdle() {
   isIdle = false;
+  if (introRunning()) endIntro();
   canvas.classList.remove('idle');
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(onIdle, IDLE_DELAY);
+  idleTimer = setTimeout(startIdle, IDLE_DELAY);
 }
 
 // Activity events that break idle
 ['keydown', 'mousedown', 'touchstart', 'mousemove', 'wheel', 'scroll'].forEach(evt =>
-  document.addEventListener(evt, resetIdle, { passive: true })
+  document.addEventListener(evt, () => {
+    // once the violets are out, pointer input plays with them instead of dismissing them
+    if (isIdle && /^(mouse|touch)/.test(evt)) {
+      // pointer input cuts the signature intro short and goes straight to the violets
+      if (introRunning()) { endIntro(); onIdle(); }
+      armIdle();
+      return;
+    }
+    resetIdle();
+  }, { passive: true })
 );
 
 // Start the idle timer on load
-idleTimer = setTimeout(onIdle, IDLE_DELAY);
+idleTimer = setTimeout(startIdle, IDLE_DELAY);
 
 function animate() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
